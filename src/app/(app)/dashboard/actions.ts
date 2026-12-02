@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentMembership } from "@/lib/org";
 import { tryProcessFeedbackItem } from "@/lib/clustering";
+import { isGroqConfigured } from "@/lib/groq";
+import { isEmbeddingConfigured } from "@/lib/embeddings";
 
 const BATCH_SIZE = 20;
 
@@ -17,7 +19,9 @@ const BATCH_SIZE = 20;
  * rate limit) via the OR, not just fully-unprocessed rows -- tryProcessFeedbackItem
  * itself skips whichever step already succeeded, so re-running it here is safe.
  */
-export async function processUnclusteredBacklog(): Promise<{ processed: number }> {
+export type BacklogResult = { completed: number; failed: number; hint?: string };
+
+export async function processUnclusteredBacklog(): Promise<BacklogResult> {
   const membership = await getCurrentMembership();
   if (!membership) throw new Error("Not authenticated");
 
@@ -29,10 +33,27 @@ export async function processUnclusteredBacklog(): Promise<{ processed: number }
     .or("theme_id.is.null,sentiment.is.null")
     .limit(BATCH_SIZE);
 
+  let completed = 0;
+  let failed = 0;
   for (const item of items ?? []) {
-    await tryProcessFeedbackItem(supabase, membership.orgId, item.id, item.content as string);
+    const done = await tryProcessFeedbackItem(supabase, membership.orgId, item.id, item.content as string);
+    if (done) completed++;
+    else failed++;
   }
 
   revalidatePath("/dashboard");
-  return { processed: items?.length ?? 0 };
+
+  // Tell the user why nothing moved instead of silently "processing" the
+  // same items on every click.
+  let hint: string | undefined;
+  if (failed > 0) {
+    const missing = [
+      !isEmbeddingConfigured() && "HUGGINGFACE_API_TOKEN",
+      !isGroqConfigured() && "GROQ_API_KEY",
+    ].filter(Boolean);
+    hint = missing.length
+      ? `AI processing is off: ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set.`
+      : "The AI services didn't respond for some items. Try again in a minute; /api/health shows what's wrong.";
+  }
+  return { completed, failed, hint };
 }

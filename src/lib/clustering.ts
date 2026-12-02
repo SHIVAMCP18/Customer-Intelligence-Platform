@@ -7,7 +7,17 @@ import { logError } from "@/lib/log-error";
 // than starting a new one. Not empirically tuned yet -- there's no real
 // embedded feedback to tune against until the embedding pipeline has real
 // data flowing through it. Expect to revisit once it does.
-const JOIN_THRESHOLD_DISTANCE = 0.35;
+const DEFAULT_JOIN_THRESHOLD_DISTANCE = 0.35;
+
+/**
+ * Overridable with CLUSTER_JOIN_DISTANCE so the threshold can be tuned
+ * against real data without a code change: raise it (e.g. 0.45) if every
+ * item ends up in its own theme, lower it if unrelated feedback merges.
+ */
+export function joinThresholdDistance(raw = process.env.CLUSTER_JOIN_DISTANCE): number {
+  const value = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isFinite(value) && value > 0 && value < 2 ? value : DEFAULT_JOIN_THRESHOLD_DISTANCE;
+}
 
 // How many of a theme's member feedback items to sample when generating its
 // label/summary. Only used the first time a theme gets labeled -- see
@@ -48,7 +58,7 @@ export async function assignToTheme(
 
   const match = nearest?.[0] as { theme_id: string; distance: number } | undefined;
 
-  if (match && match.distance < JOIN_THRESHOLD_DISTANCE) {
+  if (match && match.distance < joinThresholdDistance()) {
     const { data: theme, error: themeError } = await supabase
       .from("themes")
       .select("centroid, item_count")
@@ -108,29 +118,38 @@ export async function embedAndCluster(
   return themeId;
 }
 
+// Theme sizes at which the label is regenerated from a fresh sample.
+const RELABEL_AT_COUNTS = new Set([3, 10, 30, 100]);
+
 /**
- * Labels a theme once, the first time it has any members -- deliberately
- * does not relabel as a theme grows, to avoid a Groq call on every single
- * new member of an active theme (a batch-processed CSV backlog could easily
- * add 20 items to the same theme in one pass). A "regenerate label" action
- * is a reasonable later addition if labels drift stale; not built yet.
+ * Whether a theme needs a (new) label. A theme is labelled when it is first
+ * created, and again when it grows past a few milestones: labelled from its
+ * first item alone, a theme of 20 checkout complaints could stay named after
+ * whichever off-topic comment happened to start it. Relabelling only at
+ * milestones (not on every join) keeps the number of LLM calls small even
+ * when a CSV backlog adds many items to one theme in a single pass.
  */
+export function shouldLabelTheme(name: string | null, itemCount: number): boolean {
+  return !name || RELABEL_AT_COUNTS.has(itemCount);
+}
+
 async function maybeLabelTheme(
   supabase: SupabaseClient,
   themeId: string
 ): Promise<void> {
   const { data: theme, error: themeError } = await supabase
     .from("themes")
-    .select("name")
+    .select("name, item_count")
     .eq("id", themeId)
     .single();
   if (themeError) throw new Error(`theme lookup failed: ${themeError.message}`);
-  if (theme.name) return;
+  if (!shouldLabelTheme(theme.name as string | null, theme.item_count as number)) return;
 
   const { data: items, error: itemsError } = await supabase
     .from("feedback_items")
     .select("content")
     .eq("theme_id", themeId)
+    .order("created_at", { ascending: false })
     .limit(LABEL_SAMPLE_SIZE);
   if (itemsError) throw new Error(`sample fetch failed: ${itemsError.message}`);
   if (!items || items.length === 0) return;
@@ -161,7 +180,7 @@ export async function tryProcessFeedbackItem(
   orgId: string,
   feedbackItemId: string,
   content: string
-): Promise<void> {
+): Promise<boolean> {
   // Each of embed+cluster / sentiment can fail independently (different
   // external APIs, different failure modes), so a retry (the backlog
   // button, or a later ingestion path re-processing) must only redo
@@ -176,10 +195,11 @@ export async function tryProcessFeedbackItem(
     .single();
   if (currentError) {
     logError("clustering.read_current_state", currentError, { feedbackItemId, orgId });
-    return;
+    return false;
   }
 
   let themeId: string | null = current.theme_id as string | null;
+  let sentimentDone = Boolean(current.sentiment);
 
   if (!themeId) {
     try {
@@ -201,6 +221,7 @@ export async function tryProcessFeedbackItem(
         })
         .eq("id", feedbackItemId);
       if (error) throw new Error(error.message);
+      sentimentDone = true;
     } catch (error) {
       logError("clustering.sentiment_analysis", error, { feedbackItemId, orgId });
     }
@@ -213,4 +234,7 @@ export async function tryProcessFeedbackItem(
       logError("clustering.label_theme", error, { themeId, feedbackItemId, orgId });
     }
   }
+
+  // True when the item no longer needs processing (clustered and scored).
+  return Boolean(themeId) && sentimentDone;
 }

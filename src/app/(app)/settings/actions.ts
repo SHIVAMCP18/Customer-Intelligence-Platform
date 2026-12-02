@@ -2,6 +2,7 @@
 
 import { getAppUrl } from "@/lib/env";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -31,11 +32,41 @@ export async function createInvite(
   }
 
   const supabase = await createClient();
+  const email = parsed.data.email.toLowerCase();
+
+  // Don't invite someone who is already in the workspace.
+  const { data: existingMember } = await supabase
+    .from("org_members")
+    .select("user_id, profiles!inner(email)")
+    .eq("org_id", parsed.data.orgId)
+    .eq("status", "active")
+    .ilike("profiles.email", email.replace(/[\\%_]/g, "\\$&"))
+    .limit(1)
+    .maybeSingle();
+  if (existingMember) {
+    return { error: `${parsed.data.email} is already a member of this workspace.` };
+  }
+
+  // Re-sharing is common ("I lost the link"): hand back the pending invite
+  // instead of piling up duplicates that stay "pending" after one is used.
+  const { data: pending } = await supabase
+    .from("invites")
+    .select("token")
+    .eq("org_id", parsed.data.orgId)
+    .eq("status", "pending")
+    .ilike("email", email.replace(/[\\%_]/g, "\\$&"))
+    .limit(1)
+    .maybeSingle();
+  if (pending) {
+    const appUrl = await getAppUrl();
+    return { link: `${appUrl}/invite/${pending.token}` };
+  }
+
   const { data, error } = await supabase
     .from("invites")
     .insert({
       org_id: parsed.data.orgId,
-      email: parsed.data.email,
+      email,
       role: parsed.data.role,
     })
     .select("id, token")
@@ -76,6 +107,18 @@ export async function revokeInvite(formData: FormData) {
   revalidatePath("/settings");
 }
 
+const ROLES = ["admin", "member", "viewer"];
+
+/**
+ * Member changes are plain form actions, so a refusal can't be returned as
+ * state; send the admin back to Settings with a readable message instead of
+ * throwing (which would replace the page with the generic error screen).
+ */
+function memberChangeFailed(message: string): never {
+  const code = /last admin/i.test(message) ? "last_admin" : "member_update_failed";
+  redirect(`/settings?error=${code}`);
+}
+
 export async function updateMemberRole(formData: FormData) {
   const orgId = formData.get("orgId");
   const userId = formData.get("userId");
@@ -83,7 +126,8 @@ export async function updateMemberRole(formData: FormData) {
   if (
     typeof orgId !== "string" ||
     typeof userId !== "string" ||
-    typeof role !== "string"
+    typeof role !== "string" ||
+    !ROLES.includes(role)
   )
     return;
 
@@ -122,7 +166,7 @@ export async function removeMember(formData: FormData) {
     .eq("org_id", orgId)
     .eq("user_id", userId);
 
-  if (error) throw new Error(error.message);
+  if (error) memberChangeFailed(error.message);
 
   await supabase.rpc("log_audit_event", {
     p_org_id: orgId,

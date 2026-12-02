@@ -12,6 +12,7 @@ export function MemberRow({
   role,
   isSelf,
   canManage,
+  isLastAdmin = false,
 }: {
   orgId: string;
   userId: string;
@@ -20,6 +21,7 @@ export function MemberRow({
   role: string;
   isSelf: boolean;
   canManage: boolean;
+  isLastAdmin?: boolean;
 }) {
   const roleFormRef = useRef<HTMLFormElement>(null);
 
@@ -32,7 +34,11 @@ export function MemberRow({
         <div className="text-sm text-muted-foreground">{email}</div>
       </td>
       <td className="py-3 pr-4">
-        {canManage ? (
+        {canManage && isLastAdmin ? (
+          <span className="text-sm text-foreground" title="A workspace needs at least one admin. Make someone else an admin first.">
+            Admin <span className="text-xs text-muted-foreground">(only admin)</span>
+          </span>
+        ) : canManage ? (
           <form ref={roleFormRef} action={updateMemberRole}>
             <input type="hidden" name="orgId" value={orgId} />
             <input type="hidden" name="userId" value={userId} />
@@ -52,7 +58,7 @@ export function MemberRow({
         )}
       </td>
       <td className="py-3 text-right">
-        {canManage && (
+        {canManage && !isLastAdmin && (
           <form action={removeMember}>
             <input type="hidden" name="orgId" value={orgId} />
             <input type="hidden" name="userId" value={userId} />

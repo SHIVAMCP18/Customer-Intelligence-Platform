@@ -24,7 +24,18 @@ type InviteRecord = {
   created_at: string;
 };
 
-export default async function SettingsPage() {
+const SETTINGS_ERRORS: Record<string, string> = {
+  last_admin: "A workspace needs at least one admin. Make someone else an admin before changing or removing the last one.",
+  member_update_failed: "That change couldn't be saved. Please try again.",
+};
+
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const { error: errorCode } = await searchParams;
+  const errorText = errorCode ? (SETTINGS_ERRORS[errorCode] ?? SETTINGS_ERRORS.member_update_failed) : null;
   const supabase = await createClient();
   const membership = await getCurrentMembership();
   if (!membership) return null;
@@ -41,6 +52,7 @@ export default async function SettingsPage() {
     .eq("org_id", membership.orgId)
     .eq("status", "active");
   const members = (membersData ?? []) as unknown as MemberRecord[];
+  const adminCount = members.filter((m) => m.role === "admin").length;
 
   let invites: InviteRecord[] = [];
   if (isAdmin) {
@@ -72,6 +84,15 @@ export default async function SettingsPage() {
         }
       />
 
+      {errorText && (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+        >
+          {errorText}
+        </p>
+      )}
+
       <Card className="animate-slide-up p-5">
         <h2 className="text-sm font-semibold text-foreground">Members</h2>
         <table className="mt-4 w-full text-left">
@@ -93,6 +114,7 @@ export default async function SettingsPage() {
                 role={m.role}
                 isSelf={m.user_id === user?.id}
                 canManage={isAdmin}
+                isLastAdmin={m.role === "admin" && adminCount === 1}
               />
             ))}
           </tbody>

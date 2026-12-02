@@ -2,12 +2,12 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { processUnclusteredBacklog } from "./actions";
+import { processUnclusteredBacklog, type BacklogResult } from "./actions";
 import { Button } from "@/components/ui/button";
 
 export function ProcessBacklogButton({ unclusteredCount }: { unclusteredCount: number }) {
   const [isPending, startTransition] = useTransition();
-  const [lastProcessed, setLastProcessed] = useState<number | null>(null);
+  const [last, setLast] = useState<BacklogResult | null>(null);
   const router = useRouter();
 
   if (unclusteredCount === 0) return null;
@@ -23,7 +23,12 @@ export function ProcessBacklogButton({ unclusteredCount }: { unclusteredCount: n
       </svg>
       <span className="text-orange-900 dark:text-orange-200">
         {unclusteredCount} feedback item{unclusteredCount === 1 ? "" : "s"} not yet analyzed
-        {lastProcessed !== null && ` (just processed ${lastProcessed})`}.
+        {last && last.completed > 0 && ` (just analyzed ${last.completed})`}.
+        {last?.hint && (
+          <span role="alert" className="mt-0.5 block font-medium">
+            {last.hint}
+          </span>
+        )}
       </span>
       <Button
         type="button"
@@ -34,7 +39,7 @@ export function ProcessBacklogButton({ unclusteredCount }: { unclusteredCount: n
         onClick={() =>
           startTransition(async () => {
             const result = await processUnclusteredBacklog();
-            setLastProcessed(result.processed);
+            setLast(result);
             router.refresh();
           })
         }
