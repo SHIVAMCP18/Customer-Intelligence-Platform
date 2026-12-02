@@ -85,7 +85,8 @@ export async function summarizeCompetitor(noteId: string): Promise<SummarizeStat
     .from("feedback_items")
     .select("content")
     .eq("org_id", membership.orgId)
-    .ilike("content", `%${note.competitor_name}%`)
+    // Escape LIKE wildcards so a name such as "A_B" or "50%" matches literally.
+    .ilike("content", `%${String(note.competitor_name).replace(/[\\%_]/g, "\\$&")}%`)
     .limit(MENTION_SAMPLE_SIZE);
   if (mentionsError) return { error: mentionsError.message };
 

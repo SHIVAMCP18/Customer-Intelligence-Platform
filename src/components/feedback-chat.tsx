@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -187,6 +188,7 @@ function AssistantMessage({ message, streaming }: { message: Message; streaming:
 }
 
 export function FeedbackChat({ orgId, feedbackCount }: { orgId: string; feedbackCount: number }) {
+  const router = useRouter();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [streamingId, setStreamingId] = useState<string | null>(null);
@@ -267,7 +269,7 @@ export function FeedbackChat({ orgId, feedbackCount }: { orgId: string; feedback
       });
 
       if (res.status === 401) {
-        window.location.href = "/login?next=/chat";
+        router.push("/login?next=/chat");
         return;
       }
       if (!res.ok || !res.body) {
