@@ -52,11 +52,15 @@ export async function GET() {
   // Groq retires models with a few months' notice; when that happens every
   // AI feature fails with "model not found", so check the configured one.
   let groqModelAvailable: boolean | null = null;
+  let groqKeyRejected = false;
   if (process.env.GROQ_API_KEY) {
     const res = await probe(`https://api.groq.com/openai/v1/models/${encodeURIComponent(GROQ_MODEL)}`, {
       headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
     });
-    if (res) groqModelAvailable = res.ok;
+    if (res) {
+      groqModelAvailable = res.ok;
+      groqKeyRejected = res.status === 401 || res.status === 403;
+    }
   }
 
   const problems: string[] = [];
@@ -66,7 +70,9 @@ export async function GET() {
   if (migrationsApplied === false)
     problems.push("Database migrations are missing — run the SQL in supabase/migrations/ (newest file) on your project.");
   if (!process.env.GROQ_API_KEY) problems.push("GROQ_API_KEY is not set — AI answers, labels and summaries are off.");
-  if (groqModelAvailable === false)
+  if (groqKeyRejected)
+    problems.push("Groq rejected GROQ_API_KEY — it is invalid or was deleted. Create a new key at console.groq.com/keys.");
+  else if (groqModelAvailable === false)
     problems.push(
       `Groq does not offer the model "${GROQ_MODEL}" to this API key (it may have been retired, or the key is invalid) — set GROQ_MODEL to a current model from console.groq.com/docs/models.`
     );
