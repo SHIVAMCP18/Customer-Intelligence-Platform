@@ -3,8 +3,21 @@ import Groq from "groq-sdk";
 import { z } from "zod";
 import { logError } from "@/lib/log-error";
 
-// Confirmed against Groq's own model docs rather than assumed from memory.
-export const MODEL = "llama-3.3-70b-versatile";
+// Groq retired llama-3.3-70b-versatile for free and developer accounts on
+// 2026-08-16 (console.groq.com/docs/deprecations); openai/gpt-oss-120b is the
+// replacement Groq recommends. Set GROQ_MODEL to switch models without a
+// code change if this one is ever retired too.
+export const MODEL = process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b";
+
+/**
+ * Extra request options for reasoning models. GPT-OSS models think before
+ * answering: keep that short (it counts against max_completion_tokens and
+ * adds latency) and leave it out of the response. Groq rejects these options
+ * for models that don't support them, so they are only sent to GPT-OSS.
+ */
+export function reasoningOptions(model: string = MODEL): { reasoning_effort?: "low"; include_reasoning?: false } {
+  return model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low", include_reasoning: false } : {};
+}
 
 let client: Groq | null = null;
 
@@ -29,11 +42,10 @@ type ChatMessage = { role: "system" | "user"; content: string };
 const MAX_JSON_ATTEMPTS = 3;
 
 /**
- * Uses the older, more broadly-supported `json_object` response mode rather
- * than strict `json_schema` structured outputs -- not confirmed that
- * llama-3.3-70b-versatile reliably supports strict schema adherence on
- * Groq, so parsing+validating the result with Zod here is the safer bet
- * over trusting the model to match a schema exactly.
+ * Uses the broadly-supported `json_object` response mode rather than strict
+ * `json_schema` structured outputs, so any Groq model set through GROQ_MODEL
+ * works; parsing+validating the result with Zod here is the safer bet over
+ * trusting the model to match a schema exactly.
  *
  * Confirmed live (not hypothetical): Groq's own server-side JSON validation
  * rejects roughly 1 in 3 real calls with a 400 `json_validate_failed` --
@@ -50,6 +62,7 @@ async function createJsonCompletion(messages: ChatMessage[]): Promise<string> {
       const completion = await getClient().chat.completions.create({
         model: MODEL,
         response_format: { type: "json_object" },
+        ...reasoningOptions(),
         messages,
       });
       const raw = completion.choices[0]?.message?.content;

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/env";
+import { MODEL as GROQ_MODEL } from "@/lib/groq";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,16 @@ export async function GET() {
     }
   }
 
+  // Groq retires models with a few months' notice; when that happens every
+  // AI feature fails with "model not found", so check the configured one.
+  let groqModelAvailable: boolean | null = null;
+  if (process.env.GROQ_API_KEY) {
+    const res = await probe(`https://api.groq.com/openai/v1/models/${encodeURIComponent(GROQ_MODEL)}`, {
+      headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+    });
+    if (res) groqModelAvailable = res.ok;
+  }
+
   const problems: string[] = [];
   if (!configured) problems.push("NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY are not set on the server.");
   if (configured && !authReachable)
@@ -55,6 +66,10 @@ export async function GET() {
   if (migrationsApplied === false)
     problems.push("Database migrations are missing — run the SQL in supabase/migrations/ (newest file) on your project.");
   if (!process.env.GROQ_API_KEY) problems.push("GROQ_API_KEY is not set — AI answers, labels and summaries are off.");
+  if (groqModelAvailable === false)
+    problems.push(
+      `Groq does not offer the model "${GROQ_MODEL}" to this API key (it may have been retired, or the key is invalid) — set GROQ_MODEL to a current model from console.groq.com/docs/models.`
+    );
   if (!process.env.HUGGINGFACE_API_TOKEN)
     problems.push("HUGGINGFACE_API_TOKEN is not set — clustering and semantic search are off.");
 
@@ -62,7 +77,12 @@ export async function GET() {
     {
       status: problems.length === 0 ? "ok" : "degraded",
       supabase: { configured, authReachable, migrationsApplied },
-      ai: { groq: Boolean(process.env.GROQ_API_KEY), embeddings: Boolean(process.env.HUGGINGFACE_API_TOKEN) },
+      ai: {
+        groq: Boolean(process.env.GROQ_API_KEY),
+        groqModel: GROQ_MODEL,
+        groqModelAvailable,
+        embeddings: Boolean(process.env.HUGGINGFACE_API_TOKEN),
+      },
       problems,
     },
     { headers: { "Cache-Control": "no-store" } }

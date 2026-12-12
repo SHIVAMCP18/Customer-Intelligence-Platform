@@ -12,14 +12,14 @@ Customer feedback is scattered across support tickets, reviews, surveys, call no
 - Clusters feedback into themes using semantic embeddings
 - Scores each theme by volume, sentiment, and business impact (RICE-based)
 - Surfaces data-backed personas and an executive-ready narrative of what customers are asking for and why it matters
-- **AI Chat (RAG):** ask questions in plain English; answers are retrieved from your own feedback (hybrid pgvector + full-text search), streamed from Llama 3.3, and cite the exact feedback items they rely on
+- **AI Chat (RAG):** ask questions in plain English; answers are retrieved from your own feedback (hybrid pgvector + full-text search), streamed from GPT-OSS 120B on Groq, and cite the exact feedback items they rely on
 
 ## Tech stack
 
 - **Frontend:** Next.js (App Router) + TypeScript + Tailwind CSS
 - **Hosting:** Railway
 - **Database / Auth:** Supabase (Postgres, Auth, Storage, Row-Level Security, pgvector)
-- **AI:** Groq (Llama 3.3) for sentiment, summarization, clustering labels and the RAG chat; Hugging Face `all-MiniLM-L6-v2` embeddings (384-d) stored in pgvector
+- **AI:** Groq (`openai/gpt-oss-120b`, configurable with `GROQ_MODEL`) for sentiment, summarization, clustering labels and the RAG chat; Hugging Face `all-MiniLM-L6-v2` embeddings (384-d) stored in pgvector
 - **Caching / rate limiting:** Upstash Redis
 - **Charts:** Recharts
 

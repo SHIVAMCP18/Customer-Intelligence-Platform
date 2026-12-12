@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentMembership } from "@/lib/org";
 import { parseJsonBody } from "@/lib/api/validate";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { getClient as getGroq, isGroqConfigured, MODEL } from "@/lib/groq";
+import { getClient as getGroq, isGroqConfigured, MODEL, reasoningOptions } from "@/lib/groq";
 import { logError } from "@/lib/log-error";
 import { buildSystemPrompt, fallbackAnswer, trimHistory } from "@/lib/rag";
 import { retrieveContext } from "@/lib/rag-server";
@@ -96,7 +96,9 @@ export async function POST(request: Request) {
             model: MODEL,
             stream: true,
             temperature: 0.2,
-            max_completion_tokens: 900,
+            // Leaves room for a full answer after the model's (short) reasoning.
+            max_completion_tokens: 2048,
+            ...reasoningOptions(),
             messages: [
               { role: "system", content: buildSystemPrompt(overview, sources) },
               ...trimHistory(history),
