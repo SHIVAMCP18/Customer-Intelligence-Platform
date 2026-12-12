@@ -4,8 +4,6 @@
 
 Customer feedback is scattered across support tickets, reviews, surveys, call notes, and sales conversations — which means the loudest voice, not the most common or highest-impact one, tends to win roadmap debates. VoiceIQ turns that scattered feedback into a continuously updated, prioritized product opportunity map, so prioritization is evidence-based instead of anecdote-based.
 
-**Live:** [frontend-production-b159.up.railway.app](https://frontend-production-b159.up.railway.app)
-
 ## What it does
 
 - Ingests feedback from multiple channels (manual entry, CSV import, embeddable widget)
@@ -17,7 +15,7 @@ Customer feedback is scattered across support tickets, reviews, surveys, call no
 ## Tech stack
 
 - **Frontend:** Next.js (App Router) + TypeScript + Tailwind CSS
-- **Hosting:** Railway
+- **Hosting:** Vercel (or any Docker host)
 - **Database / Auth:** Supabase (Postgres, Auth, Storage, Row-Level Security, pgvector)
 - **AI:** Groq (`openai/gpt-oss-120b`, configurable with `GROQ_MODEL`) for sentiment, summarization, clustering labels and the RAG chat; Hugging Face `all-MiniLM-L6-v2` embeddings (384-d) stored in pgvector
 - **Caching / rate limiting:** Upstash Redis
@@ -61,23 +59,39 @@ Retrieval runs as the signed-in user, so row-level security keeps it inside
 the user's own organization. See `src/lib/rag.ts`, `src/lib/rag-server.ts`
 and `src/app/api/ai/chat/route.ts`.
 
-### Deploying (Docker / Railway)
+### Deploying to Vercel (free plan)
+
+1. On [vercel.com](https://vercel.com), choose **Add New → Project** and import
+   this GitHub repository. Vercel detects Next.js; keep the default settings.
+2. Under **Environment Variables**, add the values from `.env.example`:
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `HUGGINGFACE_API_TOKEN`,
+   `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
+3. Deploy. Then set `NEXT_PUBLIC_APP_URL` to the address Vercel gives you
+   (e.g. `https://<your-app>.vercel.app`) and redeploy.
+4. Update the Supabase Auth URLs to that address (next section).
+
+Every push to `main` deploys automatically, and pull requests get preview
+deployments.
+
+### Deploying with Docker (self-hosting)
 
 `NEXT_PUBLIC_*` values are read at runtime on the server, so one image works
-for any environment — set the variables on the service, no build args needed.
-`railway.json` pins the Dockerfile build and uses `/api/health` as the
+for any environment — set the variables on the container, no build args
+needed. `docker compose up` runs it locally; use `/api/health` as the
 health check.
 
 **Troubleshooting:** open `https://<your-app>/api/health`. It reports (without
 revealing any secrets) whether Supabase is configured and reachable, whether
-the database migrations are applied, and which AI keys are missing.
+the database migrations are applied, whether Groq still offers the configured
+model, and which AI keys are missing.
 
 ### Supabase Auth settings (needed for sign-up emails)
 
 In the Supabase dashboard → **Authentication → URL Configuration**:
 
-- **Site URL:** your app's URL, e.g. `https://frontend-production-b159.up.railway.app`
-- **Redirect URLs:** add `https://frontend-production-b159.up.railway.app/**`
+- **Site URL:** your app's URL, e.g. `https://<your-app>.vercel.app`
+- **Redirect URLs:** add `https://<your-app>.vercel.app/**`
 
 Without these, confirmation emails link to `localhost`.
 

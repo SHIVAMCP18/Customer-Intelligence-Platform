@@ -4,7 +4,7 @@ import { isLocalHost, publicOrigin } from "@/lib/public-origin";
 
 /**
  * Next.js inlines `process.env.NEXT_PUBLIC_*` at *build* time. The Docker
- * image is built once and configured at runtime (Railway, Compose), so when
+ * image is built once and configured at runtime (Docker, Compose), so when
  * the build ran without those build args every server-side Supabase call
  * silently got `undefined` and sign-in failed with a connection error.
  * Reading through a dynamic key skips the inlining, so runtime values always
